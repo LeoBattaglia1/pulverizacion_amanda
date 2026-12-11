@@ -57,13 +57,28 @@ const createTrabajo = async (req, res) => {
   }
 };
 
+// Eliminar un trabajo y sus registros asociados en pagos_clientes
 const deleteTrabajo = async (req, res) => {
+  const { id } = req.params;
+  const conn = await db.getConnection();
   try {
-    const { id } = req.params;
-    await db.query("DELETE FROM trabajos WHERE id = ?", [id]);
+    await conn.beginTransaction();
+    await conn.query("DELETE FROM pagos_clientes WHERE trabajo_id = ?", [id]);
+    const [result] = await conn.query("DELETE FROM trabajos WHERE id = ?", [
+      id,
+    ]);
+    await conn.commit();
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ error: "Trabajo no encontrado." });
+    }
+
     res.json({ message: "Trabajo eliminado correctamente" });
   } catch (error) {
+    await conn.rollback();
     res.status(500).json({ error: error.message });
+  } finally {
+    conn.release();
   }
 };
 

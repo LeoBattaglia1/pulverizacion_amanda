@@ -3,6 +3,8 @@ import api from "../services/api";
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 
+const obtenerMesActual = () => new Date().toISOString().slice(0, 7);
+
 const styles = {
   container: {
     padding: "16px",
@@ -32,8 +34,9 @@ const styles = {
     display: "flex",
     flexDirection: "column",
     gap: "2px",
-    minWidth: "130px",
+    minWidth: "160px",
     flex: "1",
+    position: "relative",
   },
   inputGroupDestacado: {
     display: "flex",
@@ -66,6 +69,45 @@ const styles = {
     backgroundColor: "#fff",
     boxSizing: "border-box",
     width: "100%",
+  },
+  inputBuscador: {
+    padding: "5px 8px",
+    borderRadius: "6px",
+    border: "1px solid #93c5fd",
+    fontSize: "0.8rem",
+    backgroundColor: "#f8fafc",
+    boxSizing: "border-box",
+    width: "100%",
+    marginBottom: "3px",
+  },
+  buscadorDropdownList: {
+    position: "absolute",
+    top: "100%",
+    left: 0,
+    right: 0,
+    backgroundColor: "#ffffff",
+    border: "1px solid #93c5fd",
+    borderRadius: "6px",
+    marginTop: "2px",
+    maxHeight: "190px",
+    overflowY: "auto",
+    zIndex: 25,
+    boxShadow: "0 8px 18px rgba(15, 23, 42, 0.14)",
+  },
+  buscadorDropdownItem: (activo) => ({
+    padding: "7px 10px",
+    fontSize: "0.82rem",
+    cursor: "pointer",
+    backgroundColor: activo ? "#eff6ff" : "#ffffff",
+    color: activo ? "#1d4ed8" : "#1e293b",
+    fontWeight: activo ? "700" : "500",
+    borderBottom: "1px solid #f1f5f9",
+  }),
+  buscadorDropdownEmpty: {
+    padding: "8px 10px",
+    fontSize: "0.8rem",
+    color: "#64748b",
+    fontStyle: "italic",
   },
   select: {
     padding: "6px 8px",
@@ -134,6 +176,18 @@ const styles = {
     alignItems: "center",
     justifyContent: "center",
     color: "#475569",
+    borderRadius: "4px",
+    transition: "background-color 0.2s, color 0.2s",
+  },
+  btnEliminarIcon: {
+    background: "transparent",
+    border: "none",
+    cursor: "pointer",
+    padding: "4px",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    color: "#64748b",
     borderRadius: "4px",
     transition: "background-color 0.2s, color 0.2s",
   },
@@ -258,21 +312,25 @@ export default function ResumenGeneral() {
   const [lotes, setLotes] = useState([]);
 
   const [filtroCliente, setFiltroCliente] = useState("");
+  const [busquedaCliente, setBusquedaCliente] = useState("");
+  const [desplegableClienteAbierto, setDesplegableClienteAbierto] =
+    useState(false);
   const [filtroCampo, setFiltroCampo] = useState("");
   const [filtroLote, setFiltroLote] = useState("");
-  const [filtroTemporal, setFiltroTemporal] = useState("todos");
-  const [valorFecha, setValorFecha] = useState("");
+  const [filtroTemporal, setFiltroTemporal] = useState("mes");
+  const [valorFecha, setValorFecha] = useState(obtenerMesActual);
   const [fechaDesde, setFechaDesde] = useState("");
   const [fechaHasta, setFechaHasta] = useState("");
+
+  const [grupoAEliminar, setGrupoAEliminar] = useState(null);
+  const [eliminandoGrupo, setEliminandoGrupo] = useState(false);
 
   const [modalAbierto, setModalAbierto] = useState(false);
   const [dropdownClientesAbierto, setDropdownClientesAbierto] = useState(false);
   const [clientesSeleccionados, setClientesSeleccionados] = useState([]);
 
   const [modalTemporal, setModalTemporal] = useState("mes");
-  const [modalValorFecha, setModalValorFecha] = useState(
-    new Date().toISOString().slice(0, 7),
-  );
+  const [modalValorFecha, setModalValorFecha] = useState(obtenerMesActual);
   const [modalFechaDesde, setModalFechaDesde] = useState("");
   const [modalFechaHasta, setModalFechaHasta] = useState("");
 
@@ -281,21 +339,27 @@ export default function ResumenGeneral() {
     [],
   );
 
-  // Estados para el modal de edición de precio y confirmación bonita
   const [modalEditarPrecioAbierto, setModalEditarPrecioAbierto] =
     useState(false);
-  const [modoEdicion, setModoEdicion] = useState("individual"); // "individual" o "general"
+  const [modoEdicion, setModoEdicion] = useState("individual");
   const [itemSeleccionadoEdicion, setItemSeleccionadoEdicion] = useState(null);
   const [nuevoPrecioHectarea, setNuevoPrecioHectarea] = useState("");
   const [modalConfirmacionAbierto, setModalConfirmacionAbierto] =
     useState(false);
 
   const dropdownRef = useRef(null);
+  const filtroClienteRef = useRef(null);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
         setDropdownClientesAbierto(false);
+      }
+      if (
+        filtroClienteRef.current &&
+        !filtroClienteRef.current.contains(event.target)
+      ) {
+        setDesplegableClienteAbierto(false);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
@@ -323,28 +387,46 @@ export default function ResumenGeneral() {
   };
 
   useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const [resTrab, resPagos, resCli, resCam, resLot] = await Promise.all([
-          api.get("/trabajos").catch(() => ({ data: [] })),
-          api.get("/pagos-clientes").catch(() => ({ data: [] })),
-          api.get("/clientes").catch(() => ({ data: [] })),
-          api.get("/campos").catch(() => ({ data: [] })),
-          api.get("/lotes").catch(() => ({ data: [] })),
-        ]);
-        setTrabajos(resTrab.data || []);
-        setPagosClientes(resPagos.data || []);
-        setClientes(resCli.data || []);
-        setCampos(resCam.data || []);
-        setLotes(resLot.data || []);
-        setClientesSeleccionados((resCli.data || []).map((c) => Number(c.id)));
-      } catch (error) {
-        console.error("Error al cargar datos del resumen:", error);
-      }
-    };
-
     fetchData();
   }, []);
+
+  const clientesOrdenados = useMemo(() => {
+    return [...clientes].sort((a, b) =>
+      String(a.nombre || "").localeCompare(String(b.nombre || ""), "es", {
+        sensitivity: "base",
+      }),
+    );
+  }, [clientes]);
+
+  const clientesFiltrados = useMemo(() => {
+    const q = busquedaCliente.trim().toLowerCase();
+    if (!q) return clientesOrdenados;
+    return clientesOrdenados.filter((c) =>
+      String(c.nombre || "")
+        .toLowerCase()
+        .includes(q),
+    );
+  }, [clientesOrdenados, busquedaCliente]);
+
+  const handleBusquedaClienteChange = (e) => {
+    const texto = e.target.value;
+    setBusquedaCliente(texto);
+
+    if (!texto.trim()) {
+      setDesplegableClienteAbierto(false);
+      return;
+    }
+
+    setDesplegableClienteAbierto(true);
+  };
+
+  const seleccionarClienteDesdeBuscador = (clienteObj) => {
+    setFiltroCliente(String(clienteObj.id));
+    setBusquedaCliente(clienteObj.nombre || "");
+    setDesplegableClienteAbierto(false);
+    setFiltroCampo("");
+    setFiltroLote("");
+  };
 
   const formatearFecha = (fechaStr) => {
     if (!fechaStr) return "-";
@@ -463,6 +545,7 @@ export default function ResumenGeneral() {
 
       if (!mapa[claveUnica]) {
         mapa[claveUnica] = {
+          claveUnica,
           fecha: r.fecha,
           clienteNombre: r.clienteNombre,
           campoNombre: r.campoNombre,
@@ -516,12 +599,33 @@ export default function ResumenGeneral() {
 
   const limpiarFiltros = () => {
     setFiltroCliente("");
+    setBusquedaCliente("");
+    setDesplegableClienteAbierto(false);
     setFiltroCampo("");
     setFiltroLote("");
     setFiltroTemporal("todos");
     setValorFecha("");
     setFechaDesde("");
     setFechaHasta("");
+  };
+
+  const confirmarEliminarGrupo = async () => {
+    if (!grupoAEliminar) return;
+    try {
+      setEliminandoGrupo(true);
+      const trabajoIds = (grupoAEliminar.itemsOriginales || [])
+        .map((it) => it.trabajoId)
+        .filter(Boolean);
+
+      await Promise.all(trabajoIds.map((id) => api.delete(`/trabajos/${id}`)));
+      setGrupoAEliminar(null);
+      await fetchData();
+    } catch (error) {
+      console.error("Error al eliminar grupo del resumen:", error);
+      alert("No se pudo eliminar el registro agrupado.");
+    } finally {
+      setEliminandoGrupo(false);
+    }
   };
 
   const abrirDetalle = (items) => {
@@ -576,7 +680,6 @@ export default function ResumenGeneral() {
           precio_por_hectarea: precioNum,
         });
       } else if (modoEdicion === "general") {
-        // Actualizar todos los registros del grupo seleccionado
         for (const item of detallesGrupoSeleccionado) {
           let pagoId = item.pagoId;
           if (!pagoId) {
@@ -600,7 +703,6 @@ export default function ResumenGeneral() {
 
       await fetchData();
 
-      // Refrescar los ítems del detalle actual en pantalla
       const nuevosItemsActualizados = (detallesGrupoSeleccionado || []).map(
         (it) => {
           const nuevaHectareas = it.cantidadHectareas;
@@ -726,7 +828,7 @@ export default function ResumenGeneral() {
         30,
       );
 
-      const registrosOrdenados = clienteData.registros.sort((a, b) => {
+      const registrosOrdenados = [...clienteData.registros].sort((a, b) => {
         const fechaA = a.fecha ? new Date(a.fecha) : new Date(0);
         const fechaB = b.fecha ? new Date(b.fecha) : new Date(0);
         return fechaB - fechaA;
@@ -837,24 +939,64 @@ export default function ResumenGeneral() {
       </div>
 
       <div style={styles.filtrosContainer}>
-        <div style={styles.inputGroup}>
+        <div style={styles.inputGroup} ref={filtroClienteRef}>
           <label style={styles.label}>Cliente</label>
+          <input
+            type="text"
+            placeholder="🔍 Buscar cliente..."
+            value={busquedaCliente}
+            onChange={handleBusquedaClienteChange}
+            onFocus={() => {
+              if (busquedaCliente.trim()) {
+                setDesplegableClienteAbierto(true);
+              }
+            }}
+            style={styles.inputBuscador}
+          />
           <select
             value={filtroCliente}
             onChange={(e) => {
-              setFiltroCliente(e.target.value);
+              const val = e.target.value;
+              setFiltroCliente(val);
+              const cli = clientesOrdenados.find(
+                (c) => String(c.id) === String(val),
+              );
+              setBusquedaCliente(cli ? cli.nombre || "" : "");
+              setDesplegableClienteAbierto(false);
               setFiltroCampo("");
               setFiltroLote("");
             }}
             style={styles.select}
           >
             <option value="">Todos</option>
-            {clientes.map((c) => (
+            {clientesFiltrados.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.nombre}
               </option>
             ))}
           </select>
+
+          {desplegableClienteAbierto && (
+            <div style={styles.buscadorDropdownList}>
+              {clientesFiltrados.length === 0 ? (
+                <div style={styles.buscadorDropdownEmpty}>
+                  Sin coincidencias
+                </div>
+              ) : (
+                clientesFiltrados.map((c) => (
+                  <div
+                    key={c.id}
+                    onClick={() => seleccionarClienteDesdeBuscador(c)}
+                    style={styles.buscadorDropdownItem(
+                      String(filtroCliente) === String(c.id),
+                    )}
+                  >
+                    {c.nombre}
+                  </div>
+                ))
+              )}
+            </div>
+          )}
         </div>
 
         <div style={styles.inputGroup}>
@@ -913,8 +1055,9 @@ export default function ResumenGeneral() {
           <select
             value={filtroTemporal}
             onChange={(e) => {
-              setFiltroTemporal(e.target.value);
-              setValorFecha("");
+              const nuevoTipo = e.target.value;
+              setFiltroTemporal(nuevoTipo);
+              setValorFecha(nuevoTipo === "mes" ? obtenerMesActual() : "");
               setFechaDesde("");
               setFechaHasta("");
             }}
@@ -1007,7 +1150,7 @@ export default function ResumenGeneral() {
               <th style={styles.th}>Subtotal</th>
               <th style={styles.th}>IVA (10.5%)</th>
               <th style={styles.th}>Total</th>
-              <th style={{ ...styles.th, textAlign: "center" }}>Ver</th>
+              <th style={{ ...styles.th, textAlign: "center" }}>Acciones</th>
             </tr>
           </thead>
           <tbody>
@@ -1029,7 +1172,10 @@ export default function ResumenGeneral() {
               registrosAgrupadosTabla.map((g, index) => {
                 const bgRow = index % 2 === 0 ? "#ffffff" : "#f8fafc";
                 return (
-                  <tr key={index} style={{ backgroundColor: bgRow }}>
+                  <tr
+                    key={g.claveUnica || index}
+                    style={{ backgroundColor: bgRow }}
+                  >
                     <td style={styles.td}>{formatearFecha(g.fecha)}</td>
                     <td style={styles.td}>{g.clienteNombre}</td>
                     <td style={styles.td}>{g.campoNombre}</td>
@@ -1041,26 +1187,56 @@ export default function ResumenGeneral() {
                       ${g.total.toLocaleString()}
                     </td>
                     <td style={{ ...styles.td, textAlign: "center" }}>
-                      <button
-                        onClick={() => abrirDetalle(g.itemsOriginales)}
-                        style={styles.btnOjoIcon}
-                        title="Ver detalle de los lotes"
+                      <div
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "6px",
+                        }}
                       >
-                        <svg
-                          xmlns="http://www.w3.org/2000/svg"
-                          width="18"
-                          height="18"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
+                        <button
+                          onClick={() => abrirDetalle(g.itemsOriginales)}
+                          style={styles.btnOjoIcon}
+                          title="Ver detalle de los lotes"
                         >
-                          <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z"></path>
-                          <circle cx="12" cy="12" r="3"></circle>
-                        </svg>
-                      </button>
+                          <svg
+                            xmlns="http://www.w3.org/2000/svg"
+                            width="18"
+                            height="18"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          >
+                            <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z"></path>
+                            <circle cx="12" cy="12" r="3"></circle>
+                          </svg>
+                        </button>
+                        <button
+                          onClick={() => setGrupoAEliminar(g)}
+                          style={styles.btnEliminarIcon}
+                          title="Eliminar este registro agrupado"
+                        >
+                          <svg
+                            xmlns="http://www.w3.org/2000/svg"
+                            width="17"
+                            height="17"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          >
+                            <polyline points="3 6 5 6 21 6"></polyline>
+                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                            <line x1="10" y1="11" x2="10" y2="17"></line>
+                            <line x1="14" y1="11" x2="14" y2="17"></line>
+                          </svg>
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );
@@ -1108,6 +1284,78 @@ export default function ResumenGeneral() {
           )}
         </table>
       </div>
+
+      {/* Modal de Alerta para Eliminar Grupo */}
+      {grupoAEliminar && (
+        <div style={styles.modalOverlay}>
+          <div
+            style={{
+              ...styles.modalCard,
+              maxWidth: "430px",
+              textAlign: "center",
+            }}
+          >
+            <div style={{ fontSize: "2.4rem", marginBottom: "10px" }}>⚠️</div>
+            <h3
+              style={{
+                color: "#0f172a",
+                fontSize: "1.15rem",
+                fontWeight: "800",
+                margin: "0 0 10px 0",
+              }}
+            >
+              ¿Eliminar este registro del resumen?
+            </h3>
+            <p
+              style={{
+                color: "#475569",
+                fontSize: "0.9rem",
+                lineHeight: "1.5",
+                margin: "0 0 20px 0",
+              }}
+            >
+              Se eliminarán todos los trabajos y pagos asociados del{" "}
+              <b>{formatearFecha(grupoAEliminar.fecha)}</b> para{" "}
+              <b>
+                {grupoAEliminar.clienteNombre} - {grupoAEliminar.campoNombre}
+              </b>{" "}
+              ({grupoAEliminar.cantidadLotes}{" "}
+              {grupoAEliminar.cantidadLotes === 1 ? "lote" : "lotes"},{" "}
+              {grupoAEliminar.cantidadHectareas} ha, Total: $
+              {grupoAEliminar.total.toLocaleString()}).
+            </p>
+            <div
+              style={{ display: "flex", justifyContent: "center", gap: "12px" }}
+            >
+              <button
+                type="button"
+                disabled={eliminandoGrupo}
+                onClick={() => setGrupoAEliminar(null)}
+                style={styles.btnReset}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={eliminandoGrupo}
+                onClick={confirmarEliminarGrupo}
+                style={{
+                  padding: "8px 16px",
+                  backgroundColor: "#dc2626",
+                  color: "#ffffff",
+                  border: "none",
+                  borderRadius: "6px",
+                  fontSize: "0.9rem",
+                  fontWeight: "700",
+                  cursor: eliminandoGrupo ? "not-allowed" : "pointer",
+                }}
+              >
+                {eliminandoGrupo ? "Eliminando..." : "Sí, Eliminar"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal de Detalle (Lotes) con Botón General */}
       {modalDetalleAbierto && (
@@ -1305,7 +1553,7 @@ export default function ResumenGeneral() {
         </div>
       )}
 
-      {/* Modal Personalizado de Confirmación (Más elegante que Windows) */}
+      {/* Modal Personalizado de Confirmación */}
       {modalConfirmacionAbierto && (
         <div style={styles.modalOverlay}>
           <div
@@ -1413,7 +1661,7 @@ export default function ResumenGeneral() {
                       />
                       Seleccionar Todos
                     </label>
-                    {clientes.map((c) => (
+                    {clientesOrdenados.map((c) => (
                       <label key={c.id} style={styles.checkboxItem}>
                         <input
                           type="checkbox"
@@ -1433,8 +1681,11 @@ export default function ResumenGeneral() {
               <select
                 value={modalTemporal}
                 onChange={(e) => {
-                  setModalTemporal(e.target.value);
-                  setModalValorFecha("");
+                  const nuevoTipo = e.target.value;
+                  setModalTemporal(nuevoTipo);
+                  setModalValorFecha(
+                    nuevoTipo === "mes" ? obtenerMesActual() : "",
+                  );
                   setModalFechaDesde("");
                   setModalFechaHasta("");
                 }}

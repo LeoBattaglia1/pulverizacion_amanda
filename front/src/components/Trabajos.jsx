@@ -52,13 +52,16 @@ const styles = {
     marginBottom: "24px",
     borderBottom: "1px solid #e2e8f0",
     paddingBottom: "16px",
+    flexWrap: "wrap",
+    gap: "12px",
   },
   stepIndicatorContainer: {
     display: "flex",
     gap: "12px",
     alignItems: "center",
+    flexWrap: "wrap",
   },
-  stepBadge: (activo, completado) => ({
+  stepBadge: (activo, completado, clickeable = false) => ({
     padding: "6px 14px",
     borderRadius: "20px",
     fontSize: "0.85rem",
@@ -69,6 +72,7 @@ const styles = {
     display: "flex",
     alignItems: "center",
     gap: "6px",
+    cursor: clickeable ? "pointer" : "default",
   }),
   sectionTitle: {
     fontSize: "1.1rem",
@@ -136,6 +140,16 @@ const styles = {
     width: "100%",
     boxSizing: "border-box",
     backgroundColor: "#fff",
+  },
+  inputBuscador: {
+    padding: "6px 10px",
+    borderRadius: "6px",
+    border: "1px solid #93c5fd",
+    fontSize: "0.82rem",
+    width: "100%",
+    boxSizing: "border-box",
+    backgroundColor: "#ffffff",
+    marginBottom: "4px",
   },
   inputDestacado: {
     padding: "8px 10px",
@@ -252,6 +266,8 @@ const styles = {
     marginTop: "24px",
     paddingTop: "16px",
     borderTop: "1px solid #e2e8f0",
+    gap: "12px",
+    flexWrap: "wrap",
   },
   btnAtras: {
     padding: "10px 20px",
@@ -288,12 +304,27 @@ const styles = {
     boxShadow: isDisabled ? "none" : "0 4px 15px rgba(16, 185, 129, 0.4)",
     transition: "all 0.25s ease",
   }),
+  accionesRow: {
+    display: "flex",
+    gap: "8px",
+    flexWrap: "wrap",
+  },
   btnLiquidar: {
     backgroundColor: "#16a34a",
     color: "#ffffff",
     border: "none",
     borderRadius: "6px",
     padding: "6px 12px",
+    fontWeight: "700",
+    fontSize: "0.85rem",
+    cursor: "pointer",
+  },
+  btnEliminar: {
+    backgroundColor: "#fee2e2",
+    color: "#b91c1c",
+    border: "1px solid #fca5a5",
+    borderRadius: "6px",
+    padding: "6px 10px",
     fontWeight: "700",
     fontSize: "0.85rem",
     cursor: "pointer",
@@ -305,6 +336,64 @@ const styles = {
     backgroundColor: "#f8fafc",
     borderRadius: "8px",
     border: "1px dashed #cbd5e1",
+  },
+  modalOverlay: {
+    position: "fixed",
+    top: 0,
+    left: 0,
+    width: "100vw",
+    height: "100vh",
+    backgroundColor: "rgba(15, 23, 42, 0.55)",
+    display: "flex",
+    justifyContent: "center",
+    alignItems: "center",
+    zIndex: 9999,
+    padding: "16px",
+    boxSizing: "border-box",
+  },
+  modalCard: {
+    backgroundColor: "#ffffff",
+    borderRadius: "12px",
+    padding: "24px",
+    maxWidth: "440px",
+    width: "100%",
+    textAlign: "center",
+    boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.2)",
+  },
+  modalTitulo: {
+    margin: "0 0 10px 0",
+    fontSize: "1.15rem",
+    fontWeight: "800",
+    color: "#0f172a",
+  },
+  modalTexto: {
+    margin: "0 0 20px 0",
+    fontSize: "0.9rem",
+    color: "#475569",
+    lineHeight: "1.5",
+  },
+  modalActions: {
+    display: "flex",
+    justifyContent: "center",
+    gap: "12px",
+  },
+  btnCancelarModal: {
+    backgroundColor: "#e2e8f0",
+    color: "#334155",
+    border: "none",
+    borderRadius: "8px",
+    padding: "10px 16px",
+    fontWeight: "700",
+    cursor: "pointer",
+  },
+  btnConfirmarEliminar: {
+    backgroundColor: "#dc2626",
+    color: "#ffffff",
+    border: "none",
+    borderRadius: "8px",
+    padding: "10px 16px",
+    fontWeight: "700",
+    cursor: "pointer",
   },
   toastAlert: {
     position: "fixed",
@@ -330,9 +419,13 @@ export default function Trabajos() {
   const [trabajosPendientes, setTrabajosPendientes] = useState([]);
   const [trabajoALiquidar, setTrabajoALiquidar] = useState(null);
 
+  const [registroAEliminar, setRegistroAEliminar] = useState(null);
+  const [eliminando, setEliminando] = useState(false);
+
   const [pasoActual, setPasoActual] = useState(1);
 
   const [clientes, setClientes] = useState([]);
+  const [busquedaCliente, setBusquedaCliente] = useState("");
   const [campos, setCampos] = useState([]);
   const [lotes, setLotes] = useState([]);
   const [empleados, setEmpleados] = useState([]);
@@ -362,6 +455,16 @@ export default function Trabajos() {
   const [guardando, setGuardando] = useState(false);
   const [mostrarAlerta, setMostrarAlerta] = useState(false);
 
+  const formatearFecha = (fechaStr) => {
+    if (!fechaStr) return "-";
+    const parteFecha = String(fechaStr).split("T")[0];
+    const [anio, mes, dia] = parteFecha.split("-");
+    if (anio && mes && dia) {
+      return `${dia}/${mes}/${anio}`;
+    }
+    return fechaStr;
+  };
+
   const cargarDatosIniciales = async () => {
     try {
       const [resCli, resCam, resLot, resEmp, resMaq, resAsig] =
@@ -373,12 +476,12 @@ export default function Trabajos() {
           api.get("/maquinas").catch(() => ({ data: [] })),
           api.get("/empleados-maquinas").catch(() => ({ data: [] })),
         ]);
-      setClientes(resCli.data);
-      setCampos(resCam.data);
-      setLotes(resLot.data);
-      setEmpleados(resEmp.data);
-      setMaquinas(resMaq.data);
-      setAsignaciones(resAsig.data);
+      setClientes(Array.isArray(resCli.data) ? resCli.data : []);
+      setCampos(Array.isArray(resCam.data) ? resCam.data : []);
+      setLotes(Array.isArray(resLot.data) ? resLot.data : []);
+      setEmpleados(Array.isArray(resEmp.data) ? resEmp.data : []);
+      setMaquinas(Array.isArray(resMaq.data) ? resMaq.data : []);
+      setAsignaciones(Array.isArray(resAsig.data) ? resAsig.data : []);
     } catch (error) {
       console.error("Error al cargar datos iniciales:", error);
     }
@@ -387,7 +490,7 @@ export default function Trabajos() {
   const cargarPendientes = async () => {
     try {
       const res = await api.get("/trabajos/pendientes");
-      setTrabajosPendientes(res.data);
+      setTrabajosPendientes(Array.isArray(res.data) ? res.data : []);
     } catch (error) {
       console.error("Error al cargar trabajos pendientes:", error);
     }
@@ -401,13 +504,34 @@ export default function Trabajos() {
     fetchData();
   }, []);
 
+  const clientesOrdenados = [...clientes].sort((a, b) =>
+    String(a.nombre || "").localeCompare(String(b.nombre || ""), "es", {
+      sensitivity: "base",
+    }),
+  );
+
+  const clientesFiltrados = clientesOrdenados.filter((c) =>
+    String(c.nombre || "")
+      .toLowerCase()
+      .includes(busquedaCliente.trim().toLowerCase()),
+  );
+
   const trabajosAgrupadosMap = trabajosPendientes.reduce((acc, curr) => {
     const fechaFmt = curr.fecha ? curr.fecha.split("T")[0] : "";
-    const clave = `${fechaFmt}_${curr.cliente_id}_${curr.campo_id}_${curr.empleado_id}_${curr.tratamiento}_${curr.tipo_cultivo}`;
+    const loteObj = lotes.find((l) => Number(l.id) === Number(curr.lote_id));
+    const campoIdResuelto = curr.campo_id ?? loteObj?.campo_id ?? "";
+    const campoObj = campos.find(
+      (c) => Number(c.id) === Number(campoIdResuelto),
+    );
+    const clienteIdResuelto = curr.cliente_id ?? campoObj?.cliente_id ?? "";
+
+    const clave = `${fechaFmt}_${clienteIdResuelto}_${campoIdResuelto}_${curr.empleado_id}_${curr.tratamiento}_${curr.tipo_cultivo}`;
 
     if (!acc[clave]) {
       acc[clave] = {
         ...curr,
+        cliente_id: clienteIdResuelto,
+        campo_id: campoIdResuelto,
         lotesNombres: [curr.numero_lote || curr.lote_id],
         loteIds: [curr.lote_id],
         idsTrabajos: [curr.id],
@@ -434,17 +558,60 @@ export default function Trabajos() {
 
   const listaPendientesFinal = Object.values(trabajosAgrupadosMap);
 
+  const confirmarEliminarPendiente = async () => {
+    if (!registroAEliminar) return;
+    try {
+      setEliminando(true);
+      const ids =
+        Array.isArray(registroAEliminar.idsTrabajos) &&
+        registroAEliminar.idsTrabajos.length > 0
+          ? registroAEliminar.idsTrabajos
+          : [registroAEliminar.id];
+
+      await Promise.all(ids.map((id) => api.delete(`/trabajos/${id}`)));
+      setRegistroAEliminar(null);
+      await cargarPendientes();
+    } catch (error) {
+      console.error("Error al eliminar trabajo pendiente:", error);
+      alert("No se pudo eliminar el registro.");
+    } finally {
+      setEliminando(false);
+    }
+  };
+
   const handleLiquidarPendiente = (itemAgrupado) => {
-    setTrabajoALiquidar(itemAgrupado);
+    const primerLoteId = itemAgrupado.lotesDetalles?.[0]?.lote_id;
+    const loteObj = lotes.find((l) => Number(l.id) === Number(primerLoteId));
+    const campoIdResuelto = itemAgrupado.campo_id || loteObj?.campo_id || "";
+    const campoObj = campos.find(
+      (c) => Number(c.id) === Number(campoIdResuelto),
+    );
+    const clienteIdResuelto =
+      itemAgrupado.cliente_id || campoObj?.cliente_id || "";
+
+    setTrabajoALiquidar({
+      ...itemAgrupado,
+      campo_id: campoIdResuelto,
+      cliente_id: clienteIdResuelto,
+    });
     setFechaTrabajo(
       itemAgrupado.fecha
         ? itemAgrupado.fecha.split("T")[0]
         : new Date().toISOString().split("T")[0],
     );
-    setEmpleadoId(String(itemAgrupado.empleado_id));
-    setMaquinaId(String(itemAgrupado.maquina_id));
-    setClienteSeleccionadoOp(String(itemAgrupado.cliente_id || ""));
-    setCampoSeleccionadoOp(String(itemAgrupado.campo_id || ""));
+    setEmpleadoId(
+      itemAgrupado.empleado_id != null ? String(itemAgrupado.empleado_id) : "",
+    );
+    setMaquinaId(
+      itemAgrupado.maquina_id != null ? String(itemAgrupado.maquina_id) : "",
+    );
+    setClienteSeleccionadoOp(
+      clienteIdResuelto !== "" ? String(clienteIdResuelto) : "",
+    );
+    setCampoSeleccionadoOp(
+      campoIdResuelto !== "" ? String(campoIdResuelto) : "",
+    );
+    setBusquedaCliente("");
 
     const multiLotesData = {};
     if (
@@ -477,6 +644,29 @@ export default function Trabajos() {
     setNuevoClienteNombre("");
     setNuevoCampoNombre("");
     setLotesSeleccionadosData({});
+    setPreciosLote({});
+  };
+
+  const handleBusquedaClienteChange = (e) => {
+    const texto = e.target.value;
+    setBusquedaCliente(texto);
+
+    if (!texto.trim()) return;
+
+    const filtrados = clientesOrdenados.filter((c) =>
+      String(c.nombre || "")
+        .toLowerCase()
+        .includes(texto.trim().toLowerCase()),
+    );
+
+    if (filtrados.length === 1) {
+      setClienteSeleccionadoOp(String(filtrados[0].id));
+      setCampoSeleccionadoOp("");
+      setNuevoClienteNombre("");
+      setNuevoCampoNombre("");
+      setLotesSeleccionadosData({});
+      setPreciosLote({});
+    }
   };
 
   const handleCampoSelectChange = (e) => {
@@ -529,6 +719,7 @@ export default function Trabajos() {
 
       setClienteSeleccionadoOp(String(nuevoCliId));
       setCampoSeleccionadoOp(String(nuevoCmpId));
+      setBusquedaCliente("");
       setNuevoClienteNombre("");
       setNuevoCampoNombre("");
     } catch (error) {
@@ -779,6 +970,18 @@ export default function Trabajos() {
   const handleSubmit = async (e) => {
     e.preventDefault();
 
+    if (!paso1Valido) {
+      alert("Por favor complete los datos principales del paso 1.");
+      setPasoActual(1);
+      return;
+    }
+
+    if (!paso2Valido) {
+      alert("Por favor complete los datos de los lotes del paso 2.");
+      setPasoActual(2);
+      return;
+    }
+
     if (!paso3Valido) {
       alert("Por favor complete todos los precios por hectárea adecuadamente.");
       return;
@@ -838,8 +1041,15 @@ export default function Trabajos() {
 
       if (trabajoALiquidar) {
         for (const item of lotesCalculados) {
-          const { loteIdStr, precioLote, subtotalLote, ivaLote, totalLote } =
-            item;
+          const {
+            loteIdStr,
+            data,
+            haRealizadas,
+            precioLote,
+            subtotalLote,
+            ivaLote,
+            totalLote,
+          } = item;
           let dineroPendienteLote =
             tipoPago === "total"
               ? 0
@@ -847,11 +1057,34 @@ export default function Trabajos() {
                 ? deudaGlobalPendiente
                 : 0;
 
+          const tratamientoFinal =
+            data.tratamiento === "otro"
+              ? data.tratamientoOtro
+              : data.tratamiento;
+          const cultivoFinal =
+            data.tipoCultivo === "otro"
+              ? data.tipoCultivoOtro
+              : data.tipoCultivo;
+
           const trabajoOriginal = trabajosPendientes.find(
             (tp) =>
               String(tp.lote_id) === String(loteIdStr) &&
               trabajoALiquidar.loteIds.includes(Number(loteIdStr)),
           );
+
+          if (trabajoOriginal) {
+            await api
+              .put(`/trabajos/${trabajoOriginal.id}`, {
+                lote_id: Number(loteIdStr),
+                maquina_id: Number(maquinaId),
+                empleado_id: Number(empleadoId),
+                cantidad_hectareas: haRealizadas,
+                tratamiento: tratamientoFinal || "General",
+                tipo_cultivo: cultivoFinal || "General",
+                fecha: fechaTrabajo,
+              })
+              .catch(() => {});
+          }
 
           if (trabajoOriginal && trabajoOriginal.pago_id) {
             await api.put(
@@ -927,6 +1160,7 @@ export default function Trabajos() {
       setTrabajoALiquidar(null);
       setPasoActual(1);
       setClienteSeleccionadoOp("");
+      setBusquedaCliente("");
       setCampoSeleccionadoOp("");
       setLotesSeleccionadosData({});
       setEmpleadoId("");
@@ -1009,9 +1243,7 @@ export default function Trabajos() {
                   <tbody>
                     {listaPendientesFinal.map((item, idx) => (
                       <tr key={idx}>
-                        <td style={styles.td}>
-                          {item.fecha ? item.fecha.split("T")[0] : "-"}
-                        </td>
+                        <td style={styles.td}>{formatearFecha(item.fecha)}</td>
                         <td style={{ ...styles.td, fontWeight: "700" }}>
                           {item.cliente_nombre || "Cliente"} -{" "}
                           {item.campo_nombre}
@@ -1044,12 +1276,21 @@ export default function Trabajos() {
                             : "Operario"}
                         </td>
                         <td style={styles.td}>
-                          <button
-                            onClick={() => handleLiquidarPendiente(item)}
-                            style={styles.btnLiquidar}
-                          >
-                            💲 Liquidar
-                          </button>
+                          <div style={styles.accionesRow}>
+                            <button
+                              onClick={() => handleLiquidarPendiente(item)}
+                              style={styles.btnLiquidar}
+                            >
+                              💲 Liquidar
+                            </button>
+                            <button
+                              onClick={() => setRegistroAEliminar(item)}
+                              style={styles.btnEliminar}
+                              title="Eliminar registro"
+                            >
+                              🗑️ Eliminar
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -1062,15 +1303,35 @@ export default function Trabajos() {
           <div>
             <div style={styles.wizardHeader}>
               <div style={styles.stepIndicatorContainer}>
-                <div style={styles.stepBadge(pasoActual === 1, pasoActual > 1)}>
+                <div
+                  onClick={() => setPasoActual(1)}
+                  style={styles.stepBadge(
+                    pasoActual === 1,
+                    pasoActual > 1,
+                    true,
+                  )}
+                  title="Ir a Datos Principales"
+                >
                   <span>1</span> Datos Principales
                 </div>
                 <span style={{ color: "#cbd5e1" }}>➔</span>
-                <div style={styles.stepBadge(pasoActual === 2, pasoActual > 2)}>
+                <div
+                  onClick={() => setPasoActual(2)}
+                  style={styles.stepBadge(
+                    pasoActual === 2,
+                    pasoActual > 2,
+                    true,
+                  )}
+                  title="Ir a Lotes"
+                >
                   <span>2</span> Lotes
                 </div>
                 <span style={{ color: "#cbd5e1" }}>➔</span>
-                <div style={styles.stepBadge(pasoActual === 3, false)}>
+                <div
+                  onClick={() => setPasoActual(3)}
+                  style={styles.stepBadge(pasoActual === 3, false, true)}
+                  title="Ir a Precios y Pago"
+                >
                   <span>3</span> Precios y Pago
                 </div>
               </div>
@@ -1158,6 +1419,13 @@ export default function Trabajos() {
                       <div style={styles.gridRow}>
                         <div style={styles.formGroup}>
                           <label style={styles.label}>Cliente *</label>
+                          <input
+                            type="text"
+                            placeholder="🔍 Buscar cliente..."
+                            value={busquedaCliente}
+                            onChange={handleBusquedaClienteChange}
+                            style={styles.inputBuscador}
+                          />
                           <select
                             value={clienteSeleccionadoOp}
                             onChange={handleClienteSelectChange}
@@ -1165,7 +1433,7 @@ export default function Trabajos() {
                             required
                           >
                             <option value="">Seleccionar...</option>
-                            {clientes.map((c) => (
+                            {clientesFiltrados.map((c) => (
                               <option key={c.id} value={c.id}>
                                 {c.nombre}
                               </option>
@@ -1591,7 +1859,7 @@ export default function Trabajos() {
                                 }}
                                 onKeyDown={(e) => {
                                   if (e.key === "Enter") {
-                                    e.preventDefault(); // Evita que se dispare el submit general del formulario
+                                    e.preventDefault();
                                   }
                                 }}
                                 style={{ ...styles.input, maxWidth: "180px" }}
@@ -1818,15 +2086,13 @@ export default function Trabajos() {
                   </div>
 
                   <div style={styles.actionsRow}>
-                    {!trabajoALiquidar && (
-                      <button
-                        type="button"
-                        onClick={() => setPasoActual(2)}
-                        style={styles.btnAtras}
-                      >
-                        ⬅ Atrás
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => setPasoActual(2)}
+                      style={styles.btnAtras}
+                    >
+                      ⬅ Atrás
+                    </button>
                     <button
                       type="submit"
                       disabled={
@@ -1850,6 +2116,47 @@ export default function Trabajos() {
           </div>
         )}
       </div>
+
+      {registroAEliminar && (
+        <div style={styles.modalOverlay}>
+          <div style={styles.modalCard}>
+            <div style={{ fontSize: "2.2rem", marginBottom: "10px" }}>⚠️</div>
+            <h4 style={styles.modalTitulo}>¿Eliminar este registro?</h4>
+            <p style={styles.modalTexto}>
+              ¿Estás seguro de que deseas eliminar el trabajo pendiente del{" "}
+              <b>{formatearFecha(registroAEliminar.fecha)}</b> para{" "}
+              <b>
+                {registroAEliminar.cliente_nombre || "Cliente"} -{" "}
+                {registroAEliminar.campo_nombre}
+              </b>{" "}
+              ({registroAEliminar.loteIds?.length || 1}{" "}
+              {(registroAEliminar.loteIds?.length || 1) === 1
+                ? "lote"
+                : "lotes"}
+              , {registroAEliminar.cantidad_hectareas} ha)? Se eliminará el
+              trabajo y su registro asociado en pagos de clientes.
+            </p>
+            <div style={styles.modalActions}>
+              <button
+                type="button"
+                disabled={eliminando}
+                onClick={() => setRegistroAEliminar(null)}
+                style={styles.btnCancelarModal}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={eliminando}
+                onClick={confirmarEliminarPendiente}
+                style={styles.btnConfirmarEliminar}
+              >
+                {eliminando ? "Eliminando..." : "Sí, Eliminar"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {mostrarAlerta && (
         <div style={styles.toastAlert}>

@@ -185,10 +185,10 @@ const styles = {
     display: "flex",
     flexDirection: "column",
     gap: "6px",
-    marginBottom: "16px",
+    marginBottom: "14px",
   },
   label: {
-    fontSize: "0.75rem",
+    fontSize: "0.78rem",
     fontWeight: "600",
     color: "#475569",
     whiteSpace: "nowrap",
@@ -200,10 +200,10 @@ const styles = {
     whiteSpace: "nowrap",
   },
   input: {
-    padding: "6px 8px",
+    padding: "8px 10px",
     borderRadius: "6px",
     border: "1px solid #cbd5e1",
-    fontSize: "0.85rem",
+    fontSize: "0.88rem",
     backgroundColor: "#fff",
     boxSizing: "border-box",
     width: "100%",
@@ -236,7 +236,7 @@ const styles = {
     border: "1px dashed #3b82f6",
   },
   btnModalSubmit: {
-    padding: "10px 16px",
+    padding: "10px 18px",
     backgroundColor: "#2563eb",
     color: "#fff",
     border: "none",
@@ -261,6 +261,27 @@ const styles = {
     fontWeight: "600",
     cursor: "pointer",
   },
+  modoPagoSwitch: {
+    display: "grid",
+    gridTemplateColumns: "1fr 1fr",
+    gap: "8px",
+    backgroundColor: "#f1f5f9",
+    padding: "6px",
+    borderRadius: "10px",
+    marginBottom: "18px",
+  },
+  modoPagoBtn: (activo, colorActivo) => ({
+    padding: "10px 12px",
+    borderRadius: "8px",
+    border: activo ? `1.5px solid ${colorActivo}` : "1.5px solid transparent",
+    backgroundColor: activo ? "#ffffff" : "transparent",
+    color: activo ? colorActivo : "#475569",
+    fontWeight: "700",
+    fontSize: "0.85rem",
+    cursor: "pointer",
+    boxShadow: activo ? "0 2px 6px rgba(0,0,0,0.08)" : "none",
+    transition: "all 0.2s",
+  }),
   tabsContainer: {
     display: "flex",
     gap: "6px",
@@ -356,8 +377,38 @@ const styles = {
     display: "flex",
     justifyContent: "space-between",
     alignItems: "center",
-    fontSize: "0.9rem",
+    fontSize: "0.88rem",
     color: "#334155",
+  },
+  adelantosListaBox: {
+    backgroundColor: "#fffbeb",
+    border: "1px solid #fde68a",
+    borderRadius: "8px",
+    padding: "10px 12px",
+    marginBottom: "14px",
+    fontSize: "0.82rem",
+  },
+  badgeEstado: (tipo) => {
+    if (tipo === "liquidacion") {
+      return {
+        display: "inline-block",
+        padding: "2px 8px",
+        borderRadius: "999px",
+        fontSize: "0.75rem",
+        fontWeight: "700",
+        backgroundColor: "#dcfce7",
+        color: "#166534",
+      };
+    }
+    return {
+      display: "inline-block",
+      padding: "2px 8px",
+      borderRadius: "999px",
+      fontSize: "0.75rem",
+      fontWeight: "700",
+      backgroundColor: "#fef3c7",
+      color: "#b45309",
+    };
   },
   gridParalelo: {
     display: "grid",
@@ -395,6 +446,16 @@ const paletaBordesCards = [
   "#f97316",
   "#6366f1",
 ];
+
+const generarConceptoLiquidacion = (ha, precio, tieneAdelantos = false) => {
+  const haNum = Number(ha) || 0;
+  const precioNum = Number(precio) || 0;
+  const base =
+    haNum > 0 && precioNum > 0
+      ? `Liquidación por hectárea (${haNum} ha x $${precioNum})`
+      : "Liquidación por hectárea";
+  return tieneAdelantos ? `${base} - adelantos` : base;
+};
 
 export default function Empleados() {
   const [empleados, setEmpleados] = useState([]);
@@ -439,20 +500,23 @@ export default function Empleados() {
   const [claveEmpleado, setClaveEmpleado] = useState("");
   const [maquinaIdAsignar, setMaquinaIdAsignar] = useState("");
 
+  // Estados del modal de registro de pago (Adelanto vs Liquidación por Hectáreas)
   const [empleadoSeleccionadoId, setEmpleadoSeleccionadoId] = useState("");
-  const [periodoLiquidacion, setPeriodoLiquidacion] = useState(
-    new Date().toISOString().slice(0, 7),
-  );
+  const [modoPago, setModoPago] = useState("adelanto"); // "adelanto" | "liquidacion"
+  const [montoAdelanto, setMontoAdelanto] = useState("");
+  const [hectareasALiquidar, setHectareasALiquidar] = useState("");
   const [precioGasoil, setPrecioGasoil] = useState("");
-  const [montoPago, setMontoPago] = useState("");
   const [fechaPago, setFechaPago] = useState(
     new Date().toISOString().split("T")[0],
   );
   const [conceptoPago, setConceptoPago] = useState("");
+  const [conceptoEditadoManualmente, setConceptoEditadoManualmente] =
+    useState(false);
+  const [guardandoPago, setGuardandoPago] = useState(false);
 
   const [empleadoAEditar, setEmpleadoAEditar] = useState(null);
 
-  const [solapaActiva, setSolapaActiva] = useState("todos");
+  const [solapaActiva, setSolapaActiva] = useState("");
   const [tipoFiltro, setTipoFiltro] = useState("todo");
   const [valorFecha, setValorFecha] = useState("");
   const [fechaDesde, setFechaDesde] = useState("");
@@ -519,6 +583,9 @@ export default function Empleados() {
         setLotes(data.lotes);
         setCampos(data.campos);
         setClientes(data.clientes);
+        if (data.empleados.length > 0) {
+          setSolapaActiva((prev) => prev || data.empleados[0].id);
+        }
       }
     });
 
@@ -691,77 +758,210 @@ export default function Empleados() {
     }
   };
 
-  // Cálculo de hectáreas trabajadas, adelantos y saldo a pagar en el período
-  const resumenLiquidacion = useMemo(() => {
+  // Cálculo acumulado histórico (sin filtro YYYY-MM) de hectáreas y adelantos pendientes
+  const estadoCuentaEmpleado = useMemo(() => {
     if (!empleadoSeleccionadoId) {
       return {
-        hectareasPeriodo: 0,
-        totalCalculado: 0,
-        adelantosPeriodo: 0,
-        diferenciaPagar: 0,
+        hectareasTrabajadasTotal: 0,
+        hectareasYaPagadas: 0,
+        hectareasPendientes: 0,
+        adelantosPendientesLista: [],
+        totalAdelantosPendientes: 0,
+        totalBrutoLiquidar: 0,
+        diferenciaNeta: 0,
       };
     }
 
-    const hectareasPeriodo = trabajos
-      .filter((t) => {
-        const empId = t.empleado_id || t.empleadoId;
-        if (Number(empId) !== Number(empleadoSeleccionadoId)) return false;
-        if (!periodoLiquidacion) return true;
-        return String(t.fecha || "").startsWith(periodoLiquidacion);
-      })
+    const empId = Number(empleadoSeleccionadoId);
+
+    const hectareasTrabajadasTotal = trabajos
+      .filter((t) => Number(t.empleado_id || t.empleadoId) === empId)
       .reduce(
         (acc, t) =>
           acc + (Number(t.cantidad_hectareas || t.cantidadHectareas) || 0),
         0,
       );
 
-    const adelantosPeriodo = pagosEmpleados
-      .filter((p) => {
-        const empId = p.empleado_id || p.empleadoId;
-        if (Number(empId) !== Number(empleadoSeleccionadoId)) return false;
-        if (!periodoLiquidacion) return true;
-        return String(p.fecha || "").startsWith(periodoLiquidacion);
-      })
-      .reduce((acc, p) => acc + (Number(p.monto) || 0), 0);
+    const movimientosEmpleado = pagosEmpleados.filter(
+      (p) => Number(p.empleado_id || p.empleadoId) === empId,
+    );
 
+    const hectareasYaPagadas = movimientosEmpleado
+      .filter((p) => p.tipo === "liquidacion")
+      .reduce((acc, p) => acc + (Number(p.hectareas_liquidadas) || 0), 0);
+
+    const hectareasPendientes = Math.max(
+      0,
+      Number((hectareasTrabajadasTotal - hectareasYaPagadas).toFixed(2)),
+    );
+
+    const adelantosPendientesLista = movimientosEmpleado
+      .filter(
+        (p) =>
+          (p.tipo || "adelanto") === "adelanto" &&
+          (p.estado || "pendiente") === "pendiente",
+      )
+      .sort((a, b) => (a.fecha > b.fecha ? 1 : -1));
+
+    const totalAdelantosPendientes = adelantosPendientesLista.reduce(
+      (acc, p) => acc + (Number(p.monto) || 0),
+      0,
+    );
+
+    const haNum = Number(hectareasALiquidar) || 0;
     const gasoilNum = Number(precioGasoil) || 0;
-    const totalCalculado = hectareasPeriodo * gasoilNum;
-    const diferenciaPagar = totalCalculado - adelantosPeriodo;
+    const totalBrutoLiquidar = haNum * gasoilNum;
+    const diferenciaNeta = totalBrutoLiquidar - totalAdelantosPendientes;
 
     return {
-      hectareasPeriodo,
-      totalCalculado,
-      adelantosPeriodo,
-      diferenciaPagar,
+      hectareasTrabajadasTotal,
+      hectareasYaPagadas,
+      hectareasPendientes,
+      adelantosPendientesLista,
+      totalAdelantosPendientes,
+      totalBrutoLiquidar,
+      diferenciaNeta,
     };
   }, [
     trabajos,
     pagosEmpleados,
     empleadoSeleccionadoId,
-    periodoLiquidacion,
+    hectareasALiquidar,
     precioGasoil,
   ]);
 
-  const handleRegistrarPago = async (e) => {
+  const haNumActual = Number(hectareasALiquidar) || 0;
+  const gasoilNumActual = Number(precioGasoil) || 0;
+  const camposLiquidacionCompletos = haNumActual > 0 && gasoilNumActual > 0;
+  const tieneAdelantosPendientes =
+    estadoCuentaEmpleado.totalAdelantosPendientes > 0;
+
+  const handleHectareasChange = (valor) => {
+    setHectareasALiquidar(valor);
+    if (!conceptoEditadoManualmente) {
+      setConceptoPago(
+        generarConceptoLiquidacion(
+          valor,
+          precioGasoil,
+          tieneAdelantosPendientes,
+        ),
+      );
+    }
+  };
+
+  const handlePrecioGasoilChange = (valor) => {
+    setPrecioGasoil(valor);
+    if (!conceptoEditadoManualmente) {
+      setConceptoPago(
+        generarConceptoLiquidacion(
+          hectareasALiquidar,
+          valor,
+          tieneAdelantosPendientes,
+        ),
+      );
+    }
+  };
+
+  const cambiarModoPago = (nuevoModo) => {
+    setModoPago(nuevoModo);
+    if (nuevoModo === "liquidacion") {
+      if (!conceptoEditadoManualmente) {
+        setConceptoPago(
+          generarConceptoLiquidacion(
+            hectareasALiquidar,
+            precioGasoil,
+            tieneAdelantosPendientes,
+          ),
+        );
+      }
+    } else if (!conceptoEditadoManualmente) {
+      setConceptoPago("");
+    }
+  };
+
+  const abrirModalPagoEmpleado = (emp) => {
+    const fechaHoy = new Date().toISOString().split("T")[0];
+
+    setEmpleadoSeleccionadoId(String(emp.id));
+    setModoPago("adelanto");
+    setFechaPago(fechaHoy);
+    setMontoAdelanto("");
+    setHectareasALiquidar("");
+    setPrecioGasoil("");
+    setConceptoPago("");
+    setConceptoEditadoManualmente(false);
+    setModalPagoAbierto(true);
+  };
+
+  const handleGuardarPago = async (e) => {
     e.preventDefault();
-    if (!empleadoSeleccionadoId || !montoPago) return;
+    if (!empleadoSeleccionadoId || guardandoPago) return;
 
     try {
-      await api.post("/pagos-empleados", {
-        empleado_id: Number(empleadoSeleccionadoId),
-        monto: Number(montoPago),
-        fecha: fechaPago || new Date().toISOString().split("T")[0],
-        concepto: conceptoPago.trim(),
-      });
+      setGuardandoPago(true);
+
+      if (modoPago === "adelanto") {
+        if (!montoAdelanto || Number(montoAdelanto) <= 0) {
+          mostrarToast("Ingresá un monto válido para el adelanto", "error");
+          return;
+        }
+
+        await api.post("/pagos-empleados", {
+          empleado_id: Number(empleadoSeleccionadoId),
+          monto: Number(montoAdelanto),
+          fecha: fechaPago || new Date().toISOString().split("T")[0],
+          concepto: conceptoPago.trim() || "Adelanto",
+        });
+
+        mostrarToast("Adelanto registrado correctamente");
+      } else {
+        if (!camposLiquidacionCompletos) {
+          mostrarToast(
+            "Completá hectáreas a liquidar y precio del gasoil mayores a 0",
+            "error",
+          );
+          return;
+        }
+
+        let conceptoFinal =
+          conceptoPago.trim() ||
+          generarConceptoLiquidacion(
+            haNumActual,
+            gasoilNumActual,
+            tieneAdelantosPendientes,
+          );
+        if (
+          tieneAdelantosPendientes &&
+          !conceptoFinal.toLowerCase().includes("adelanto")
+        ) {
+          conceptoFinal = `${conceptoFinal} - adelantos`;
+        }
+
+        await api.post("/pagos-empleados/liquidar", {
+          empleado_id: Number(empleadoSeleccionadoId),
+          hectareas_liquidadas: haNumActual,
+          precio_gasoil: gasoilNumActual,
+          fecha: fechaPago || new Date().toISOString().split("T")[0],
+          concepto: conceptoFinal,
+        });
+
+        mostrarToast(
+          "Liquidación de hectáreas registrada y adelantos saldados",
+        );
+      }
+
       setModalPagoAbierto(false);
-      setMontoPago("");
-      setConceptoPago("");
+      setMontoAdelanto("");
+      setHectareasALiquidar("");
       setPrecioGasoil("");
-      mostrarToast("Pago registrado con éxito");
-      recargarDatos();
+      setConceptoPago("");
+      setConceptoEditadoManualmente(false);
+      await recargarDatos();
     } catch (error) {
-      console.error("Error al registrar pago al empleado:", error);
-      mostrarToast("Error al registrar el pago", "error");
+      console.error("Error al registrar movimiento de pago:", error);
+      mostrarToast("Error al guardar el registro", "error");
+    } finally {
+      setGuardandoPago(false);
     }
   };
 
@@ -789,11 +989,74 @@ export default function Empleados() {
     [tipoFiltro, valorFecha, fechaDesde, fechaHasta],
   );
 
+  // Hectáreas pagadas y totales para el encabezado de Pagos y Adelantos en Ver Detalles
+  const resumenHectareasDetalle = useMemo(() => {
+    const totalHectareas = trabajos
+      .filter((t) => {
+        const empId = t.empleado_id || t.empleadoId;
+        if (Number(empId) !== Number(solapaActiva)) return false;
+        return cumpleFiltroFecha(t.fecha);
+      })
+      .reduce(
+        (acc, t) =>
+          acc + (Number(t.cantidad_hectareas || t.cantidadHectareas) || 0),
+        0,
+      );
+
+    const hectareasPagadas = pagosEmpleados
+      .filter((p) => {
+        const empId = p.empleado_id || p.empleadoId;
+        if (Number(empId) !== Number(solapaActiva)) return false;
+        return p.tipo === "liquidacion" && cumpleFiltroFecha(p.fecha);
+      })
+      .reduce((acc, p) => acc + (Number(p.hectareas_liquidadas) || 0), 0);
+
+    return {
+      hectareasPagadas: Number(hectareasPagadas.toFixed(2)),
+      totalHectareas: Number(totalHectareas.toFixed(2)),
+    };
+  }, [trabajos, pagosEmpleados, solapaActiva, cumpleFiltroFecha]);
+
+  // Pagos filtrados visibles (excluye Adelanto Saldado) y sus dos totales separados
+  const pagosDetalleFiltrados = useMemo(() => {
+    const lista = pagosEmpleados.filter((p) => {
+      const empId = p.empleado_id || p.empleadoId;
+      if (Number(empId) !== Number(solapaActiva)) return false;
+      const tipoMov = p.tipo || "adelanto";
+      const estadoMov = p.estado || "pendiente";
+      if (tipoMov === "adelanto" && estadoMov === "saldado") {
+        return false;
+      }
+      return cumpleFiltroFecha(p.fecha);
+    });
+
+    const ordenados = [...lista].sort((a, b) =>
+      a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0,
+    );
+
+    const totalLiquidaciones = ordenados
+      .filter((p) => (p.tipo || "adelanto") === "liquidacion")
+      .reduce((sum, p) => sum + (Number(p.monto) || 0), 0);
+
+    const totalAdelantosPendientes = ordenados
+      .filter(
+        (p) =>
+          (p.tipo || "adelanto") === "adelanto" &&
+          (p.estado || "pendiente") === "pendiente",
+      )
+      .reduce((sum, p) => sum + (Number(p.monto) || 0), 0);
+
+    return {
+      items: ordenados,
+      totalLiquidaciones,
+      totalAdelantosPendientes,
+    };
+  }, [pagosEmpleados, solapaActiva, cumpleFiltroFecha]);
+
   const trabajosAgrupadosPorFechaYCampo = useMemo(() => {
     const filtrados = trabajos.filter((t) => {
       const empId = t.empleado_id || t.empleadoId;
-      if (solapaActiva !== "todos" && Number(empId) !== Number(solapaActiva))
-        return false;
+      if (Number(empId) !== Number(solapaActiva)) return false;
       return cumpleFiltroFecha(t.fecha);
     });
 
@@ -853,7 +1116,9 @@ export default function Empleados() {
       <div style={styles.topBar}>
         <button
           onClick={() => {
-            setSolapaActiva("todos");
+            if (empleados.length > 0) {
+              setSolapaActiva(empleados[0].id);
+            }
             setTipoFiltro("todo");
             setModalDetalleAbierto(true);
           }}
@@ -953,16 +1218,7 @@ export default function Empleados() {
               </div>
 
               <button
-                onClick={() => {
-                  const fechaHoy = new Date().toISOString().split("T")[0];
-                  setEmpleadoSeleccionadoId(String(emp.id));
-                  setFechaPago(fechaHoy);
-                  setPeriodoLiquidacion(fechaHoy.slice(0, 7));
-                  setPrecioGasoil("");
-                  setMontoPago("");
-                  setConceptoPago("");
-                  setModalPagoAbierto(true);
-                }}
+                onClick={() => abrirModalPagoEmpleado(emp)}
                 style={styles.btnPagarCard}
               >
                 + Registrar Pago
@@ -1211,164 +1467,400 @@ export default function Empleados() {
         </div>
       )}
 
+      {/* Modal de Registro de Pago: Modo Adelanto vs Modo Liquidación por Hectáreas */}
       {modalPagoAbierto && (
         <div style={styles.modalOverlay}>
-          <div style={{ ...styles.modalCard, maxWidth: "560px" }}>
+          <div style={{ ...styles.modalCard, maxWidth: "600px" }}>
             <button
               onClick={() => setModalPagoAbierto(false)}
               style={styles.btnCloseX}
             >
               ✕
             </button>
-            <h3 style={{ marginBottom: "16px", color: "#0f172a" }}>
-              Registrar Pago a:{" "}
-              <span style={{ color: "#475569" }}>
+            <h3 style={{ marginBottom: "14px", color: "#0f172a" }}>
+              Registrar Movimiento:{" "}
+              <span style={{ color: "#0284c7" }}>
                 {empleadoActivoObj ? empleadoActivoObj.nombre : ""}
               </span>
             </h3>
-            <form onSubmit={handleRegistrarPago}>
-              <div style={styles.formGroup}>
-                <label style={styles.label}>Período a Liquidar (Mes)</label>
-                <input
-                  type="month"
-                  value={periodoLiquidacion}
-                  onChange={(e) => setPeriodoLiquidacion(e.target.value)}
-                  style={styles.input}
-                />
-              </div>
 
-              <div style={styles.formGroup}>
-                <label style={styles.label}>Precio del Gasoil ($)</label>
-                <input
-                  type="number"
-                  step="any"
-                  placeholder="Ej: 1200"
-                  value={precioGasoil}
-                  onChange={(e) => setPrecioGasoil(e.target.value)}
-                  style={styles.input}
-                />
-              </div>
+            {/* Selector claro entre Adelanto y Liquidación de Hectáreas */}
+            <div style={styles.modoPagoSwitch}>
+              <button
+                type="button"
+                onClick={() => cambiarModoPago("adelanto")}
+                style={styles.modoPagoBtn(modoPago === "adelanto", "#b45309")}
+              >
+                💵 Adelanto / Entrega
+              </button>
+              <button
+                type="button"
+                onClick={() => cambiarModoPago("liquidacion")}
+                style={styles.modoPagoBtn(
+                  modoPago === "liquidacion",
+                  "#15803d",
+                )}
+              >
+                🚜 Liquidar Hectáreas
+              </button>
+            </div>
 
-              <div style={styles.liquidacionBox}>
-                <div style={styles.liquidacionRow}>
-                  <span>Hectáreas trabajadas en el período:</span>
-                  <b>
-                    {resumenLiquidacion.hectareasPeriodo.toLocaleString()} ha
-                  </b>
-                </div>
-                <div style={styles.liquidacionRow}>
-                  <span>Total calculado (ha × gasoil):</span>
-                  <b>${resumenLiquidacion.totalCalculado.toLocaleString()}</b>
-                </div>
-                <div style={styles.liquidacionRow}>
-                  <span>Adelantos / pagos en el período:</span>
-                  <b style={{ color: "#b45309" }}>
-                    -${resumenLiquidacion.adelantosPeriodo.toLocaleString()}
-                  </b>
-                </div>
-                <div
-                  style={{
-                    ...styles.liquidacionRow,
-                    borderTop: "1px solid #cbd5e1",
-                    paddingTop: "8px",
-                    fontSize: "1rem",
-                  }}
-                >
-                  <span>
-                    <b>Diferencia / Saldo a pagar:</b>
-                  </span>
-                  <span
+            <form onSubmit={handleGuardarPago}>
+              {modoPago === "adelanto" ? (
+                <>
+                  <div
                     style={{
-                      fontWeight: "800",
-                      color:
-                        resumenLiquidacion.diferenciaPagar >= 0
-                          ? "#15803d"
-                          : "#b91c1c",
+                      backgroundColor: "#fffbeb",
+                      border: "1px solid #fde68a",
+                      borderRadius: "8px",
+                      padding: "10px 12px",
+                      fontSize: "0.82rem",
+                      color: "#92400e",
+                      marginBottom: "14px",
                     }}
                   >
-                    ${resumenLiquidacion.diferenciaPagar.toLocaleString()}
-                  </span>
-                </div>
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "flex-end",
-                    marginTop: "4px",
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setMontoPago(
-                        String(Math.max(0, resumenLiquidacion.diferenciaPagar)),
-                      )
-                    }
+                    Este monto quedará registrado como <b>adelanto pendiente</b>{" "}
+                    y se descontará automáticamente en la próxima liquidación de
+                    hectáreas.
+                  </div>
+
+                  <div style={styles.formGroup}>
+                    <label style={styles.label}>Monto entregado ($)</label>
+                    <input
+                      type="number"
+                      step="any"
+                      placeholder="Ej: 150000"
+                      required
+                      value={montoAdelanto}
+                      onChange={(e) => setMontoAdelanto(e.target.value)}
+                      style={styles.input}
+                      autoFocus
+                    />
+                  </div>
+
+                  <div style={styles.formGroup}>
+                    <label style={styles.label}>Fecha</label>
+                    <input
+                      type="date"
+                      required
+                      value={fechaPago}
+                      onChange={(e) => setFechaPago(e.target.value)}
+                      style={styles.input}
+                    />
+                  </div>
+
+                  <div style={styles.formGroup}>
+                    <label style={styles.label}>Concepto / Detalle</label>
+                    <input
+                      type="text"
+                      placeholder="Ej: Adelanto / Transferencia / Vale..."
+                      value={conceptoPago}
+                      onChange={(e) => {
+                        setConceptoEditadoManualmente(true);
+                        setConceptoPago(e.target.value);
+                      }}
+                      style={styles.input}
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  {/* Resumen acumulado de hectáreas sin filtro mensual */}
+                  <div style={styles.liquidacionBox}>
+                    <div style={styles.liquidacionRow}>
+                      <span>Total hectáreas trabajadas (histórico):</span>
+                      <b>
+                        {estadoCuentaEmpleado.hectareasTrabajadasTotal.toLocaleString()}{" "}
+                        ha
+                      </b>
+                    </div>
+                    <div style={styles.liquidacionRow}>
+                      <span>Hectáreas ya pagadas anteriormente:</span>
+                      <span>
+                        {estadoCuentaEmpleado.hectareasYaPagadas.toLocaleString()}{" "}
+                        ha
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        ...styles.liquidacionRow,
+                        borderTop: "1px solid #cbd5e1",
+                        paddingTop: "6px",
+                        color: "#0369a1",
+                      }}
+                    >
+                      <span>
+                        <b>Hectáreas disponibles / pendientes:</b>
+                      </span>
+                      <b>
+                        {estadoCuentaEmpleado.hectareasPendientes.toLocaleString()}{" "}
+                        ha
+                      </b>
+                    </div>
+                  </div>
+
+                  {/* Inputs de Hectáreas a Liquidar y Precio Gasoil */}
+                  <div
                     style={{
-                      ...styles.btnReset,
-                      backgroundColor: "#e0f2fe",
-                      color: "#0369a1",
-                      border: "1px solid #7dd3fc",
-                      padding: "4px 10px",
-                      fontSize: "0.78rem",
-                      fontWeight: "700",
-                      borderRadius: "6px",
-                      cursor: "pointer",
+                      display: "grid",
+                      gridTemplateColumns: "1fr 1fr",
+                      gap: "12px",
                     }}
                   >
-                    Usar diferencia calculada
-                  </button>
-                </div>
-              </div>
+                    <div style={styles.formGroup}>
+                      <label style={styles.label}>Hectáreas a liquidar</label>
+                      <input
+                        type="number"
+                        step="any"
+                        placeholder="Ej: 350"
+                        required
+                        value={hectareasALiquidar}
+                        onChange={(e) => handleHectareasChange(e.target.value)}
+                        style={styles.input}
+                        autoFocus
+                      />
+                    </div>
+                    <div style={styles.formGroup}>
+                      <label style={styles.label}>Precio del gasoil ($)</label>
+                      <input
+                        type="number"
+                        step="any"
+                        placeholder="Ej: 1350"
+                        required
+                        value={precioGasoil}
+                        onChange={(e) =>
+                          handlePrecioGasoilChange(e.target.value)
+                        }
+                        style={styles.input}
+                      />
+                    </div>
+                  </div>
 
-              <div style={styles.formGroup}>
-                <label style={styles.label}>Monto a Registrar ($)</label>
-                <input
-                  type="number"
-                  step="any"
-                  placeholder="Ej: 50000"
-                  required
-                  value={montoPago}
-                  onChange={(e) => setMontoPago(e.target.value)}
-                  style={styles.input}
-                />
-              </div>
-              <div style={styles.formGroup}>
-                <label style={styles.label}>Fecha</label>
-                <input
-                  type="date"
-                  required
-                  value={fechaPago}
-                  onChange={(e) => setFechaPago(e.target.value)}
-                  style={styles.input}
-                />
-              </div>
-              <div style={styles.formGroup}>
-                <label style={styles.label}>Concepto</label>
-                <input
-                  type="text"
-                  placeholder="Ej: Liquidación mensual / Adelanto..."
-                  value={conceptoPago}
-                  onChange={(e) => setConceptoPago(e.target.value)}
-                  style={styles.input}
-                />
-              </div>
+                  {/* Listado de adelantos pendientes que se van a saldar */}
+                  <div style={styles.adelantosListaBox}>
+                    <div
+                      style={{
+                        fontWeight: "700",
+                        color: "#92400e",
+                        marginBottom: "6px",
+                        display: "flex",
+                        justifyContent: "space-between",
+                      }}
+                    >
+                      <span>
+                        Adelantos pendientes a descontar y saldar (
+                        {estadoCuentaEmpleado.adelantosPendientesLista.length}):
+                      </span>
+                      <span>
+                        -$
+                        {estadoCuentaEmpleado.totalAdelantosPendientes.toLocaleString()}
+                      </span>
+                    </div>
+                    {estadoCuentaEmpleado.adelantosPendientesLista.length ===
+                    0 ? (
+                      <div style={{ color: "#78350f", fontStyle: "italic" }}>
+                        No hay adelantos pendientes para descontar.
+                      </div>
+                    ) : (
+                      <div
+                        style={{
+                          maxHeight: "95px",
+                          overflowY: "auto",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: "3px",
+                        }}
+                      >
+                        {estadoCuentaEmpleado.adelantosPendientesLista.map(
+                          (ad) => (
+                            <div
+                              key={ad.id}
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                color: "#78350f",
+                                borderBottom: "1px dashed #fde68a",
+                                paddingBottom: "2px",
+                              }}
+                            >
+                              <span>
+                                {formatearFecha(ad.fecha)} —{" "}
+                                {ad.concepto || "Adelanto"}
+                              </span>
+                              <b>${Number(ad.monto || 0).toLocaleString()}</b>
+                            </div>
+                          ),
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Resultado final: solo visible cuando hectáreas y gasoil están completos */}
+                  {camposLiquidacionCompletos && (
+                    <div style={styles.liquidacionBox}>
+                      <div style={styles.liquidacionRow}>
+                        <span>Bruto hectáreas (ha × gasoil):</span>
+                        <b>
+                          $
+                          {estadoCuentaEmpleado.totalBrutoLiquidar.toLocaleString()}
+                        </b>
+                      </div>
+                      <div style={styles.liquidacionRow}>
+                        <span>Menos adelantos pendientes:</span>
+                        <b style={{ color: "#b45309" }}>
+                          -$
+                          {estadoCuentaEmpleado.totalAdelantosPendientes.toLocaleString()}
+                        </b>
+                      </div>
+
+                      {estadoCuentaEmpleado.diferenciaNeta >= 0 ? (
+                        <div
+                          style={{
+                            ...styles.liquidacionRow,
+                            borderTop: "1px solid #cbd5e1",
+                            paddingTop: "8px",
+                            fontSize: "1rem",
+                          }}
+                        >
+                          <span>
+                            <b>Neto a pagar al empleado:</b>
+                          </span>
+                          <span style={{ fontWeight: "800", color: "#15803d" }}>
+                            $
+                            {estadoCuentaEmpleado.diferenciaNeta.toLocaleString()}
+                          </span>
+                        </div>
+                      ) : (
+                        <>
+                          <div
+                            style={{
+                              ...styles.liquidacionRow,
+                              borderTop: "1px solid #cbd5e1",
+                              paddingTop: "8px",
+                              fontSize: "0.95rem",
+                            }}
+                          >
+                            <span>
+                              <b>Neto a entregar en mano:</b>
+                            </span>
+                            <span
+                              style={{ fontWeight: "800", color: "#475569" }}
+                            >
+                              $0
+                            </span>
+                          </div>
+                          <div
+                            style={{
+                              ...styles.liquidacionRow,
+                              backgroundColor: "#fef2f2",
+                              border: "1px solid #fecaca",
+                              padding: "8px 10px",
+                              borderRadius: "6px",
+                              fontSize: "0.92rem",
+                            }}
+                          >
+                            <span style={{ color: "#991b1b" }}>
+                              <b>
+                                Saldo a favor del pagador (queda pendiente):
+                              </b>
+                            </span>
+                            <span
+                              style={{ fontWeight: "800", color: "#dc2626" }}
+                            >
+                              $
+                              {Math.abs(
+                                estadoCuentaEmpleado.diferenciaNeta,
+                              ).toLocaleString()}
+                            </span>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "1fr 1.5fr",
+                      gap: "12px",
+                    }}
+                  >
+                    <div style={styles.formGroup}>
+                      <label style={styles.label}>Fecha de liquidación</label>
+                      <input
+                        type="date"
+                        required
+                        value={fechaPago}
+                        onChange={(e) => setFechaPago(e.target.value)}
+                        style={styles.input}
+                      />
+                    </div>
+                    <div style={styles.formGroup}>
+                      <label style={styles.label}>Concepto (opcional)</label>
+                      <input
+                        type="text"
+                        placeholder={generarConceptoLiquidacion(
+                          hectareasALiquidar,
+                          precioGasoil,
+                          tieneAdelantosPendientes,
+                        )}
+                        value={conceptoPago}
+                        onChange={(e) => {
+                          setConceptoEditadoManualmente(true);
+                          setConceptoPago(e.target.value);
+                        }}
+                        style={styles.input}
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+
               <div
                 style={{
                   display: "flex",
                   justifyContent: "flex-end",
                   gap: "10px",
-                  marginTop: "20px",
+                  marginTop: "16px",
                 }}
               >
                 <button
                   type="button"
+                  disabled={guardandoPago}
                   onClick={() => setModalPagoAbierto(false)}
                   style={styles.btnModalCancel}
                 >
                   Cancelar
                 </button>
-                <button type="submit" style={styles.btnModalSubmit}>
-                  Guardar Pago
+                <button
+                  type="submit"
+                  disabled={
+                    guardandoPago ||
+                    (modoPago === "liquidacion" && !camposLiquidacionCompletos)
+                  }
+                  style={{
+                    ...styles.btnModalSubmit,
+                    backgroundColor:
+                      modoPago === "adelanto" ? "#d97706" : "#15803d",
+                    opacity:
+                      guardandoPago ||
+                      (modoPago === "liquidacion" &&
+                        !camposLiquidacionCompletos)
+                        ? 0.5
+                        : 1,
+                    cursor:
+                      guardandoPago ||
+                      (modoPago === "liquidacion" &&
+                        !camposLiquidacionCompletos)
+                        ? "not-allowed"
+                        : "pointer",
+                  }}
+                >
+                  {guardandoPago
+                    ? "Guardando..."
+                    : modoPago === "adelanto"
+                      ? "Registrar Adelanto"
+                      : "Confirmar Liquidación"}
                 </button>
               </div>
             </form>
@@ -1390,17 +1882,11 @@ export default function Empleados() {
             </h3>
 
             <div style={styles.tabsContainer}>
-              <button
-                onClick={() => setSolapaActiva("todos")}
-                style={styles.tabBtn(solapaActiva === "todos")}
-              >
-                Todos los Empleados
-              </button>
               {empleados.map((emp) => (
                 <button
                   key={emp.id}
                   onClick={() => setSolapaActiva(emp.id)}
-                  style={styles.tabBtn(solapaActiva === emp.id)}
+                  style={styles.tabBtn(Number(solapaActiva) === Number(emp.id))}
                 >
                   {emp.nombre}
                 </button>
@@ -1500,7 +1986,31 @@ export default function Empleados() {
                 style={styles.sectionSubTitle("#166534")}
                 onClick={() => setPagosPlegados(!pagosPlegados)}
               >
-                <span>Pagos</span>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "12px",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <span>Pagos y Adelantos</span>
+                  <span
+                    style={{
+                      fontSize: "0.82rem",
+                      fontWeight: "700",
+                      backgroundColor: "#dcfce7",
+                      color: "#166534",
+                      padding: "2px 10px",
+                      borderRadius: "999px",
+                    }}
+                  >
+                    Hectáreas pagadas:{" "}
+                    {resumenHectareasDetalle.hectareasPagadas.toLocaleString()}{" "}
+                    ha /{" "}
+                    {resumenHectareasDetalle.totalHectareas.toLocaleString()} ha
+                  </span>
+                </div>
                 <span>{pagosPlegados ? "▶ (Mostrar)" : "▼ (Ocultar)"}</span>
               </div>
 
@@ -1511,13 +2021,11 @@ export default function Empleados() {
                       <th style={styles.thStatic("#dcfce7", "#86efac")}>
                         Fecha
                       </th>
-                      {solapaActiva === "todos" && (
-                        <th style={styles.thStatic("#dcfce7", "#86efac")}>
-                          Empleado
-                        </th>
-                      )}
                       <th style={styles.thStatic("#dcfce7", "#86efac")}>
-                        Concepto
+                        Tipo / Estado
+                      </th>
+                      <th style={styles.thStatic("#dcfce7", "#86efac")}>
+                        Concepto / Detalle
                       </th>
                       <th style={styles.thStatic("#dcfce7", "#86efac")}>
                         Monto
@@ -1525,103 +2033,106 @@ export default function Empleados() {
                     </tr>
                   </thead>
                   <tbody>
-                    {(() => {
-                      const filtrados = pagosEmpleados.filter((p) => {
-                        const empId = p.empleado_id || p.empleadoId;
-                        if (
-                          solapaActiva !== "todos" &&
-                          Number(empId) !== Number(solapaActiva)
-                        )
-                          return false;
-                        return cumpleFiltroFecha(p.fecha);
-                      });
-
-                      if (filtrados.length === 0) {
-                        const colSpanCount = solapaActiva === "todos" ? 4 : 3;
-                        return (
-                          <tr>
-                            <td
-                              colSpan={colSpanCount}
-                              style={{ ...styles.td, color: "#64748b" }}
-                            >
-                              No hay pagos registrados.
-                            </td>
-                          </tr>
-                        );
-                      }
-
-                      const ordenados = [...filtrados].sort((a, b) =>
-                        a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0,
-                      );
-
-                      return ordenados.map((p) => {
-                        const empObj = empleados.find(
-                          (e) =>
-                            Number(e.id) ===
-                            Number(p.empleado_id || p.empleadoId),
-                        );
+                    {pagosDetalleFiltrados.items.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan="4"
+                          style={{ ...styles.td, color: "#64748b" }}
+                        >
+                          No hay pagos registrados.
+                        </td>
+                      </tr>
+                    ) : (
+                      pagosDetalleFiltrados.items.map((p) => {
+                        const tipoMov = p.tipo || "adelanto";
 
                         return (
                           <tr key={p.id}>
                             <td style={styles.td}>{formatearFecha(p.fecha)}</td>
-                            {solapaActiva === "todos" && (
-                              <td style={{ ...styles.td, fontWeight: "600" }}>
-                                {empObj ? empObj.nombre : "N/A"}
-                              </td>
-                            )}
-                            <td style={styles.td}>{p.concepto || "-"}</td>
+                            <td style={styles.td}>
+                              <span style={styles.badgeEstado(tipoMov)}>
+                                {tipoMov === "liquidacion"
+                                  ? "Liquidación"
+                                  : "Adelanto (Pendiente)"}
+                              </span>
+                            </td>
+                            <td style={styles.td}>
+                              {p.concepto || "-"}
+                              {tipoMov === "liquidacion" &&
+                                p.hectareas_liquidadas && (
+                                  <div
+                                    style={{
+                                      fontSize: "0.75rem",
+                                      color: "#475569",
+                                    }}
+                                  >
+                                    {Number(
+                                      p.hectareas_liquidadas,
+                                    ).toLocaleString()}{" "}
+                                    ha × $
+                                    {Number(
+                                      p.precio_gasoil || 0,
+                                    ).toLocaleString()}
+                                  </div>
+                                )}
+                            </td>
                             <td
                               style={{
                                 ...styles.td,
                                 fontWeight: "600",
-                                color: "#166534",
+                                color:
+                                  tipoMov === "liquidacion"
+                                    ? "#166534"
+                                    : "#b45309",
                               }}
                             >
                               ${Number(p.monto || 0).toLocaleString()}
                             </td>
                           </tr>
                         );
-                      });
-                    })()}
+                      })
+                    )}
                   </tbody>
-                  {(() => {
-                    const filtrados = pagosEmpleados.filter((p) => {
-                      const empId = p.empleado_id || p.empleadoId;
-                      if (
-                        solapaActiva !== "todos" &&
-                        Number(empId) !== Number(solapaActiva)
-                      )
-                        return false;
-                      return cumpleFiltroFecha(p.fecha);
-                    });
-                    const totalMonto = filtrados.reduce(
-                      (sum, p) => sum + (Number(p.monto) || 0),
-                      0,
-                    );
-                    if (filtrados.length === 0) return null;
-                    const colSpanLabel = solapaActiva === "todos" ? 3 : 2;
-                    return (
-                      <tfoot style={styles.tfoot}>
-                        <tr>
-                          <td
-                            colSpan={colSpanLabel}
-                            style={{ ...styles.td, textAlign: "right" }}
-                          >
-                            Total Monto:
-                          </td>
-                          <td
-                            style={{
-                              ...styles.td,
-                              fontWeight: "700",
-                              color: "#166534",
-                            }}
-                          >
-                            ${totalMonto.toLocaleString()}
-                          </td>
-                        </tr>
-                      </tfoot>
-                    );
-                  })()}
+                  {pagosDetalleFiltrados.items.length > 0 && (
+                    <tfoot style={styles.tfoot}>
+                      <tr>
+                        <td
+                          colSpan="3"
+                          style={{ ...styles.td, textAlign: "right" }}
+                        >
+                          Total Liquidaciones:
+                        </td>
+                        <td
+                          style={{
+                            ...styles.td,
+                            fontWeight: "700",
+                            color: "#166534",
+                          }}
+                        >
+                          $
+                          {pagosDetalleFiltrados.totalLiquidaciones.toLocaleString()}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td
+                          colSpan="3"
+                          style={{ ...styles.td, textAlign: "right" }}
+                        >
+                          Total Adelantos (Pendiente):
+                        </td>
+                        <td
+                          style={{
+                            ...styles.td,
+                            fontWeight: "700",
+                            color: "#b45309",
+                          }}
+                        >
+                          $
+                          {pagosDetalleFiltrados.totalAdelantosPendientes.toLocaleString()}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  )}
                 </table>
               )}
 
@@ -1750,11 +2261,6 @@ export default function Empleados() {
                           <th style={styles.thStatic("#ffedd5", "#fdba74")}>
                             Fecha
                           </th>
-                          {solapaActiva === "todos" && (
-                            <th style={styles.thStatic("#ffedd5", "#fdba74")}>
-                              Empleado
-                            </th>
-                          )}
                           <th style={styles.thStatic("#ffedd5", "#fdba74")}>
                             Consumos
                           </th>
@@ -1767,21 +2273,16 @@ export default function Empleados() {
                         {(() => {
                           const filtrados = retirosInsumos.filter((r) => {
                             const empId = r.empleado_id || r.empleadoId;
-                            if (
-                              solapaActiva !== "todos" &&
-                              Number(empId) !== Number(solapaActiva)
-                            )
+                            if (Number(empId) !== Number(solapaActiva))
                               return false;
                             return cumpleFiltroFecha(r.fecha);
                           });
 
                           if (filtrados.length === 0) {
-                            const colSpanCount =
-                              solapaActiva === "todos" ? 4 : 3;
                             return (
                               <tr>
                                 <td
-                                  colSpan={colSpanCount}
+                                  colSpan="3"
                                   style={{ ...styles.td, color: "#64748b" }}
                                 >
                                   No hay retiros registrados.
@@ -1795,11 +2296,6 @@ export default function Empleados() {
                           );
 
                           return ordenados.map((r) => {
-                            const empObj = empleados.find(
-                              (e) =>
-                                Number(e.id) ===
-                                Number(r.empleado_id || r.empleadoId),
-                            );
                             const insObj = insumos.find(
                               (i) =>
                                 Number(i.id) ===
@@ -1811,13 +2307,6 @@ export default function Empleados() {
                                 <td style={styles.td}>
                                   {formatearFecha(r.fecha)}
                                 </td>
-                                {solapaActiva === "todos" && (
-                                  <td
-                                    style={{ ...styles.td, fontWeight: "600" }}
-                                  >
-                                    {empObj ? empObj.nombre : "N/A"}
-                                  </td>
-                                )}
                                 <td style={styles.td}>
                                   {insObj ? insObj.nombre : "N/A"}
                                 </td>
@@ -1834,10 +2323,7 @@ export default function Empleados() {
                     {(() => {
                       const filtrados = retirosInsumos.filter((r) => {
                         const empId = r.empleado_id || r.empleadoId;
-                        if (
-                          solapaActiva !== "todos" &&
-                          Number(empId) !== Number(solapaActiva)
-                        )
+                        if (Number(empId) !== Number(solapaActiva))
                           return false;
                         return cumpleFiltroFecha(r.fecha);
                       });
@@ -1889,11 +2375,6 @@ export default function Empleados() {
                           <th style={styles.thStatic("#dcfce7", "#86efac")}>
                             Fecha
                           </th>
-                          {solapaActiva === "todos" && (
-                            <th style={styles.thStatic("#dcfce7", "#86efac")}>
-                              Empleado
-                            </th>
-                          )}
                           <th style={styles.thStatic("#dcfce7", "#86efac")}>
                             Consumos
                           </th>
@@ -1906,21 +2387,16 @@ export default function Empleados() {
                         {(() => {
                           const filtrados = ingresosInsumos.filter((i) => {
                             const empId = i.empleado_id || i.empleadoId;
-                            if (
-                              solapaActiva !== "todos" &&
-                              Number(empId) !== Number(solapaActiva)
-                            )
+                            if (Number(empId) !== Number(solapaActiva))
                               return false;
                             return cumpleFiltroFecha(i.fecha);
                           });
 
                           if (filtrados.length === 0) {
-                            const colSpanCount =
-                              solapaActiva === "todos" ? 4 : 3;
                             return (
                               <tr>
                                 <td
-                                  colSpan={colSpanCount}
+                                  colSpan="3"
                                   style={{ ...styles.td, color: "#64748b" }}
                                 >
                                   No hay reposicion registrada.
@@ -1934,11 +2410,6 @@ export default function Empleados() {
                           );
 
                           return ordenados.map((i) => {
-                            const empObj = empleados.find(
-                              (e) =>
-                                Number(e.id) ===
-                                Number(i.empleado_id || i.empleadoId),
-                            );
                             const insObj = insumos.find(
                               (ins) =>
                                 Number(ins.id) ===
@@ -1950,13 +2421,6 @@ export default function Empleados() {
                                 <td style={styles.td}>
                                   {formatearFecha(i.fecha)}
                                 </td>
-                                {solapaActiva === "todos" && (
-                                  <td
-                                    style={{ ...styles.td, fontWeight: "600" }}
-                                  >
-                                    {empObj ? empObj.nombre : "Dueño / Ninguno"}
-                                  </td>
-                                )}
                                 <td style={styles.td}>
                                   {insObj ? insObj.nombre : "N/A"}
                                 </td>
@@ -1973,10 +2437,7 @@ export default function Empleados() {
                     {(() => {
                       const filtrados = ingresosInsumos.filter((i) => {
                         const empId = i.empleado_id || i.empleadoId;
-                        if (
-                          solapaActiva !== "todos" &&
-                          Number(empId) !== Number(solapaActiva)
-                        )
+                        if (Number(empId) !== Number(solapaActiva))
                           return false;
                         return cumpleFiltroFecha(i.fecha);
                       });
